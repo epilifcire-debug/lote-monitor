@@ -118,7 +118,7 @@ const res = (total, tg = 5000) => ({ alvo: ALVO, total, totalGeral: tg, detalhe:
     const txt = textosRelatorio(v, '2026-12-07');
     assert.strictEqual(txt.length, 2, 'uma mensagem por evento');
     assert.ok(/PAGGODIN/.test(txt[0]) && /ARENA MEIA: \+10/.test(txt[0]) && /ARENA SOLIDARIA: \+5/.test(txt[0]) && /Total do dia: \+15/.test(txt[0]), txt[0]);
-    assert.ok(/Sem vendas hoje/.test(txt[1]));
+    assert.ok(/Sem vendas/.test(txt[1]));
 
     // o serviço manda no horário, uma vez por dia, e também quando existe data/enviar-relatorio
     process.env.RELATORIO_HORA = '23:55'; process.env.TZ_TESTE = '';

@@ -45,8 +45,8 @@ function textosRelatorio(v, diaBR) {
   const dd = diaBR.split('-').reverse().join('/');
   return v.eventos.map(({ evento, lotes }) => {
     const total = lotes.reduce((t, l) => t + l.qtd, 0);
-    const linhas = lotes.length ? [...lotes].sort((a, b) => b.qtd - a.qtd).slice(0, 60).map((l) => `• ${limpa(l.lote)}: ${l.qtd > 0 ? '+' : ''}${fmt(l.qtd)}`) : ['Sem vendas hoje.'];
-    return `📊 Relatório do dia ${dd}\n${evento}\n\n${linhas.join('\n')}${lotes.length ? `\n\nTotal do dia: ${total > 0 ? '+' : ''}${fmt(total)}` : ''}${v.baseDia ? '' : '\n(1º dia: conta a partir da primeira leitura)'}`;
+    const linhas = lotes.length ? [...lotes].sort((a, b) => b.qtd - a.qtd).slice(0, 60).map((l) => `• ${limpa(l.lote)}: ${l.qtd > 0 ? '+' : ''}${fmt(l.qtd)}`) : [v.baseDia ? 'Sem vendas hoje.' : 'Sem vendas desde que o monitoramento começou hoje.'];
+    return `📊 Relatório do dia ${dd}\n${evento}\n\n${linhas.join('\n')}${lotes.length ? `\n\nTotal do dia: ${total > 0 ? '+' : ''}${fmt(total)}` : ''}${v.baseDia ? '' : '\n(1º dia: só conta as vendas depois da primeira leitura; a partir de amanhã compara com o fim do dia anterior)'}`;
   });
 }
 module.exports = { criarFechamento, textosRelatorio };
