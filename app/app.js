@@ -223,7 +223,7 @@ function botoesTopo() {
 }
 function montarTopo() {
   const d = document.getElementById('hdr'); if (!d) return;
-  trocar(d, h('div', { class: 'hd' }, h('img', { src: 'icon.svg', alt: '' }), h('h1', {}, 'Monitoramento', h('small', { text: 'monitoramento.efcsys.com' }))),
+  trocar(d, h('div', { class: 'hd' }, h('img', { src: 'icon.svg', alt: '' }), h('h1', {}, 'Monitoramento', h('small', { text: 'lotes.efcsys.com' }))),
     h('div', { class: 'hdr-r' }, h('span', { class: 'pill', id: 'pill' }, h('span', { class: 'dot' }), h('span', { id: 'pilltxt', text: '…' })), ...botoesTopo()));
   pintarCabecalho();
 }
