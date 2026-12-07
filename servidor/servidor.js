@@ -3,10 +3,11 @@ const { log, sleep } = require('./lib/util');
 const { criarSb } = require('./lib/sb');
 const { criarTelegram } = require('./lib/telegram');
 const { criarEstado, avaliarMeta } = require('./lib/estado');
+const { criarFechamento, textosRelatorio } = require('./lib/fechamento');
 
 const fs = require('fs');
 const path = require('path');
-const VERSAO = '2.0.0';
+const VERSAO = '2.1.0';
 const ERROS_PARA_AVISAR = 3;
 
 // intervalo em ms: usa intervalo_seg (10 s a 1 h); sem ele, cai para intervalo_min (legado)
@@ -21,7 +22,11 @@ const BACKUP_A_CADA_DIAS = 30;
 const diaBR = (ms) => new Intl.DateTimeFormat('en-CA', { timeZone: process.env.TZ || 'America/Maceio', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(ms)); // AAAA-MM-DD
 const csvCel = (v) => (v == null ? '' : /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v));
 
-function criarServico({ bot, sb, tg, estado, admin, pastaDados, agora = () => Date.now() }) {
+// hora (HH:MM, fuso do servidor) em que o relatório do fim do dia vai para o Telegram
+const horaRelatorio = () => { const m = /^(\d{1,2}):(\d{2})$/.exec(process.env.RELATORIO_HORA || '23:55'); return m ? Number(m[1]) * 60 + Number(m[2]) : 23 * 60 + 55; };
+const minutoBR = (ms) => { const p = new Intl.DateTimeFormat('en-GB', { timeZone: process.env.TZ || 'America/Maceio', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(ms)).split(':'); return Number(p[0]) * 60 + Number(p[1]); };
+
+function criarServico({ bot, sb, tg, estado, admin, pastaDados, fechamento, agora = () => Date.now() }) {
   const m = { ultimoBatimento: 0, ultimaGravada: {}, proxima: 0, eraAtivo: false, pedidoVisto: undefined, testeVisto: undefined, errosSeguidos: 0, avisouErro: false, ultimaLimpeza: 0, rodando: false };
   const iso = (ms) => new Date(ms).toISOString();
   const avisar = async (cfg, texto) => {
@@ -57,6 +62,7 @@ function criarServico({ bot, sb, tg, estado, admin, pastaDados, agora = () => Da
         }
       }
       const t0 = agora();
+      if (fechamento) fechamento.registrar(diaBR(t0), out.resultados);
       const novas = linhas.filter((l) => {
         const u = m.ultimaGravada[l.alvo_id];
         const mudou = !u || u.total !== l.total || u.total_geral !== l.total_geral;
@@ -113,12 +119,33 @@ function criarServico({ bot, sb, tg, estado, admin, pastaDados, agora = () => Da
     await sb.limparAntigas(iso(corte));
   }
 
+  // Relatório do fim do dia: uma mensagem por evento com o que vendeu em cada área. Também sai se existir data/enviar-relatorio (teste).
+  async function relatorioDiario(cfg, t) {
+    if (!fechamento || !pastaDados) return;
+    const dia = diaBR(t); const gatilho = path.join(pastaDados, 'enviar-relatorio');
+    const manual = fs.existsSync(gatilho);
+    const arq = path.join(pastaDados, 'relatorio.json');
+    let enviado = null; try { enviado = JSON.parse(fs.readFileSync(arq, 'utf8')).dia; } catch {}
+    if (!manual && (enviado === dia || minutoBR(t) < horaRelatorio())) return;
+    if (!tg.configurado || cfg.telegram_ativo === false) { if (manual) fs.rmSync(gatilho, { force: true }); return; }
+    const v = fechamento.vendasDoDia(dia);
+    if (!v || !v.eventos.length) { if (manual) fs.rmSync(gatilho, { force: true }); return; }
+    try {
+      for (const texto of textosRelatorio(v, dia)) await tg.enviar(texto.slice(0, 4000));
+      log(`Relatório do dia ${dia} enviado ao Telegram (${v.eventos.length} evento(s))`);
+      if (!manual) fs.writeFileSync(arq, JSON.stringify({ dia }));
+    } catch (e) { log('Relatório diário falhou:', e.message); return; }
+    if (manual) fs.rmSync(gatilho, { force: true });
+  }
+
   // Um passo do laço: batimento, comandos do app e leitura quando for a hora.
   async function passo() {
     const cfg = await sb.config();
     if (!cfg) throw new Error('lm_config vazio — rode o SQL de instalação no Supabase');
     const t = agora();
     if (t - m.ultimoBatimento >= 15000) { m.ultimoBatimento = t; await sb.status({ online_em: iso(t), versao: VERSAO, telegram_configurado: tg.configurado }); }
+
+    await relatorioDiario(cfg, t).catch((e) => log('Relatório diário falhou:', e.message));
 
     // comandos do app: valem quando o valor MUDA (não depende do relógio do celular estar certo)
     const primeira = m.pedidoVisto === undefined;
@@ -155,6 +182,7 @@ async function main() {
     tg: criarTelegram({ token: process.env.TELEGRAM_TOKEN, chatId: process.env.TELEGRAM_CHAT_ID, api: process.env.TELEGRAM_API_URL }),
     estado: criarEstado(bot.DATA),
     pastaDados: bot.DATA,
+    fechamento: criarFechamento(bot.DATA),
     admin: { url: (process.env.ADMIN_URL || 'https://adm.pointdoingresso.com.br').replace(/\/$/, ''), user: process.env.ADMIN_USER, pass: process.env.ADMIN_PASS, year: process.env.ADMIN_YEAR || String(new Date().getFullYear()) },
   });
   log(`Monitor de Lotes ${VERSAO} iniciado`);

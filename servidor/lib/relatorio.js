@@ -39,11 +39,31 @@ function parseRelatorio(html) {
     });
   });
 
+  // lotes por evento ("áreas"): as linhas de lote vêm antes do "Total Evento" a que pertencem
+  const areasPorEvento = []; let pendLotes = [];
+  const idxQtd = (tb) => { const ths = $(tb).find('th').toArray().map((x) => norm($(x).text())); const i = ths.findIndex((t) => ['qtd', 'qtde', 'quantidade', 'qtde.'].includes(t)); return i < 0 ? 2 : i; };
+  const reTotEv = /^\s*Total\s+Evento\s+(.+?)\s*:/i;
+  const textoDe = (el) => $(el).text().replace(/\s+/g, ' ').trim();
+  $('body *').each((_, el) => {
+    if (el.tagName === 'tr') {
+      const cs = $(el).children('td').toArray(); if (cs.length < 3) return;
+      const nome = $(cs[0]).text().trim().replace(/\s+/g, ' ');
+      if (!nome || /^(sub)?total/i.test(nome)) return;
+      const q = num($(cs[idxQtd($(el).closest('table')[0])]).text());
+      if (!Number.isNaN(q)) pendLotes.push({ nome, qtd: q });
+      return;
+    }
+    const m2 = textoDe(el).match(reTotEv);
+    if (!m2 || $(el).children().toArray().some((c) => reTotEv.test(textoDe(c)))) return;
+    const por = new Map(); for (const l of pendLotes) por.set(l.nome, (por.get(l.nome) || 0) + l.qtd);
+    areasPorEvento.push({ nome: m2[1].trim(), lotes: [...por].map(([nome, qtd]) => ({ nome, qtd })) }); pendLotes = [];
+  });
+
   const p = txt.match(/Per[ií]odo\s*:?\s*(\d{2}\/\d{2}\/\d{4})\s*(?:à|a|até|-)\s*(\d{2}\/\d{2}\/\d{4})/i);
 
   return {
     periodoInicio: p ? p[1] : null, periodoFim: p ? p[2] : null,
-    geral: g ? num(g[1]) : null, eventos, lotes, temLogin,
+    geral: g ? num(g[1]) : null, eventos, lotes, areasPorEvento, temLogin,
     comCortesias: /vendas\s+por\s+evento\s+com\s+cortesias?/i.test(txt),
   };
 }
@@ -101,7 +121,8 @@ function montarResultados(alvos, rel, estrito) {
       for (const d of detalhe) if (!d.encontrado) log(`Aviso: "${d.lote}" não aparece no relatório; considerado 0`);
       const total = detalhe.reduce((t, d) => t + d.qtd, 0);
       log(`${alvo.nome}: lotes ${total} (${detalhe.map((d) => d.qtd).join(' + ')}) | total geral com cortesias ${totalGeral}`);
-      return { alvo, total, detalhe, totalGeral, categorias, porEvento };
+      const areas = nomes.map((n) => { const e = (rel.areasPorEvento || []).find((x) => norm(x.nome) === norm(n)) || (rel.areasPorEvento || []).find((x) => norm(x.nome).includes(norm(n))); return e ? { evento: e.nome, lotes: e.lotes } : null; }).filter(Boolean);
+      return { alvo, total, detalhe, totalGeral, categorias, porEvento, areas };
     } catch (e) {
       log(`ERRO em ${alvo.nome}:`, e.message);
       return { alvo, erro: e.message };

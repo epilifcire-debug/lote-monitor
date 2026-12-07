@@ -6,6 +6,8 @@ create table if not exists public.lm_papeis (
   user_id   uuid primary key references auth.users(id) on delete cascade,
   papel     text not null check (papel in ('master', 'admin')),
   nome      text,
+  login     text,
+  email_contato text,
   criado_em timestamptz not null default now()
 );
 

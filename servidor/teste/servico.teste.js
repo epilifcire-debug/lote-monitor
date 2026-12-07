@@ -96,6 +96,47 @@ const res = (total, tg = 5000) => ({ alvo: ALVO, total, totalGeral: tg, detalhe:
   proximo = () => ({ resultados: [{ ...res(214), alvo: banco.cfg.alvos[0] }], modo: 'rapido', ms: 1 });
   await svc2.passo(); assert.strictEqual(banco.alertas.length, 2, 'meta nova gera alerta no app'); assert.strictEqual(msgs.length, q, 'Telegram desligado no app');
 
+
+  // relatório do fim do dia: vendas por área de cada evento (lê o HTML, guarda o fechamento e envia 1 mensagem por evento)
+  {
+    const { parseRelatorio } = require('../lib/relatorio');
+    const { criarFechamento, textosRelatorio } = require('../lib/fechamento');
+    const linha = (n, q) => `<tr><td>${n}</td><td>1,00</td><td>${q}</td><td>0,00</td></tr>`;
+    const pag = (a, b) => `<html><body><h3>Vendas por Evento com Cortesias</h3>
+      <div class="panel"><table><thead><tr><th>Lote</th><th>Vl</th><th>Qtd</th><th>Total</th></tr></thead><tbody>${linha('ARENA MEIA', a)}${linha('ARENA SOLIDARIA', b)}<tr><td colspan="2">Subtotal (INGRESSO ):</td><td>${a + b}</td><td>0</td></tr></tbody></table><div><span>Total Evento PAGGODIN :</span><span>Qtd: ${a + b}</span></div></div>
+      <div class="panel"><table><thead><tr><th>Lote</th><th>Vl</th><th>Qtd</th><th>Total</th></tr></thead><tbody>${linha('PISTA', 7)}</tbody></table><div><span>Total Evento OUTRO :</span><span>Qtd: 7</span></div></div>
+      <div><span>Total Geral:</span><span>Qtd: ${a + b + 7}</span></div></body></html>`;
+    const rel = parseRelatorio(pag(100, 50));
+    assert.deepStrictEqual(rel.areasPorEvento.map((e) => e.nome), ['PAGGODIN', 'OUTRO']);
+    assert.deepStrictEqual(rel.areasPorEvento[0].lotes, [{ nome: 'ARENA MEIA', qtd: 100 }, { nome: 'ARENA SOLIDARIA', qtd: 50 }]);
+    const dirF = fs.mkdtempSync(path.join(os.tmpdir(), 'lm-fech-'));
+    const fech = criarFechamento(dirF);
+    const R = (a, b) => [{ alvo: { id: 'pg' }, areas: parseRelatorio(pag(a, b)).areasPorEvento.map((e) => ({ evento: e.nome, lotes: e.lotes })) }];
+    fech.registrar('2026-12-06', R(100, 50)); fech.registrar('2026-12-07', R(110, 55)); fech.registrar('2026-12-07', R(110, 55));
+    const v = fech.vendasDoDia('2026-12-07');
+    assert.strictEqual(v.baseDia, '2026-12-06');
+    const txt = textosRelatorio(v, '2026-12-07');
+    assert.strictEqual(txt.length, 2, 'uma mensagem por evento');
+    assert.ok(/PAGGODIN/.test(txt[0]) && /ARENA MEIA: \+10/.test(txt[0]) && /ARENA SOLIDARIA: \+5/.test(txt[0]) && /Total do dia: \+15/.test(txt[0]), txt[0]);
+    assert.ok(/Sem vendas hoje/.test(txt[1]));
+
+    // o serviço manda no horário, uma vez por dia, e também quando existe data/enviar-relatorio
+    process.env.RELATORIO_HORA = '23:55'; process.env.TZ_TESTE = '';
+    const m2 = []; const tg2 = { configurado: true, enviar: async (x) => { m2.push(x); return true; } };
+    const c0 = new Date('2026-12-07T12:00:00Z').getTime(); let tt = c0;
+    const bd = { cfg: { id: 1, ativo: true, intervalo_seg: 30, alvos: [ALVO], telegram_ativo: true }, status: {} };
+    const sb2 = { config: async () => bd.cfg, status: async () => {}, leituras: async () => {}, alerta: async () => {}, limparAntigas: async () => {} };
+    let n = 0; const bot2 = { executar: async () => { n++; return { resultados: [{ alvo: ALVO, total: 1, totalGeral: 1, detalhe: [], categorias: [], porEvento: [], areas: R(110 + n, 55)[0].areas }], modo: 'rapido', ms: 1 }; } };
+    const pasta = fs.mkdtempSync(path.join(os.tmpdir(), 'lm-rel-'));
+    fs.writeFileSync(path.join(pasta, 'fechamento.json'), JSON.stringify({ '2026-12-06': { inicio: {}, fim: { vumbora: { 'PAGGODIN\u0001ARENA MEIA': 100, 'PAGGODIN\u0001ARENA SOLIDARIA': 50, 'OUTRO\u0001PISTA': 7 } } } }));
+    const sv = criarServico({ bot: bot2, sb: sb2, tg: tg2, estado: criarEstado(pasta), pastaDados: pasta, fechamento: criarFechamento(pasta), admin: { url: 'x', user: 'u', pass: 'p', year: '2026' }, agora: () => tt });
+    await sv.passo(); assert.strictEqual(m2.length, 0, 'meio-dia não envia');
+    tt = new Date('2026-12-08T02:56:00Z').getTime(); // 23:56 em Maceió (UTC-3) do dia 07
+    await sv.passo(); assert.strictEqual(m2.length, 2, 'no horário envia uma mensagem por evento'); assert.ok(/ARENA MEIA: \+11/.test(m2[0]));
+    tt += 60000; await sv.passo(); assert.strictEqual(m2.length, 2, 'só uma vez por dia');
+    fs.writeFileSync(path.join(pasta, 'enviar-relatorio'), ''); await sv.passo(); assert.strictEqual(m2.length, 4, 'gatilho manual envia agora'); assert.ok(!fs.existsSync(path.join(pasta, 'enviar-relatorio')));
+  }
+
   // clientes reais (sb e telegram) contra servidores HTTP de mentira
   const pedidos = [];
   const srv = http.createServer((req, r) => { let b = ''; req.on('data', (d) => (b += d)); req.on('end', () => {

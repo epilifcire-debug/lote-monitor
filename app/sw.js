@@ -1,10 +1,11 @@
 // Service worker: guarda só os arquivos do app (para abrir rápido e instalar). Dados do Supabase nunca passam por aqui.
-const VERSAO = 'lm-v1';
-const ARQUIVOS = ['./', './index.html', './style.css', './app.js', './config.js', './vendor/supabase.js', './manifest.webmanifest', './icon-192.png'];
+const VERSAO = 'lm-v2.1.0';
+const ARQUIVOS = ['./', './index.html', './style.css', './app.js', './config.js', './vendor/supabase.js', './manifest.webmanifest', './icon-192.png', './icon.svg', './404.html'];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(VERSAO).then((c) => c.addAll(ARQUIVOS)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(VERSAO).then((c) => c.addAll(ARQUIVOS)));
 });
+self.addEventListener('message', (e) => { if (e.data === 'SKIP_WAITING') self.skipWaiting(); }); // o app pede quando a pessoa toca em "Atualizar agora"
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== VERSAO).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
 });

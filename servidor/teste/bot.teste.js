@@ -32,6 +32,7 @@ const ALVOS = [
     assert.strictEqual(c.total, 140 + 88 + 41); assert.strictEqual(c.totalGeral, 95 + 969);
     assert.strictEqual(v.categorias.find((x) => x.nome === 'PACOTE').qtd, 1094 + 210);
     assert.strictEqual(admin.st.logins, 1);
+    assert.ok(v.areas.some((e) => e.lotes.some((l) => l.nome === 'LOTE EXTRA BANESE CARD VUMBORA 14/11' && l.qtd === 312)), 'áreas por evento no resultado'); assert.ok(c.areas.length >= 1 && c.areas[0].lotes.length >= 3);
 
     // 2ª leitura: rápida, sem navegador e sem novo login, com número atualizado
     admin.st.vendasExtra = 330;

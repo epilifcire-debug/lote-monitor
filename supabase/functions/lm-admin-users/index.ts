@@ -7,6 +7,8 @@ const cors = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
+// Login sem e-mail: o usuário do Supabase é criado como login@usuario.efcsys.com (nenhum e-mail é enviado). O e-mail real, se informado, fica só como contato.
+const DOMINIO_LOGIN = "usuario.efcsys.com";
 const json = (corpo: unknown, status = 200) =>
   new Response(JSON.stringify(corpo), { status, headers: { ...cors, "Content-Type": "application/json" } });
 
@@ -39,28 +41,33 @@ Deno.serve(async (req) => {
     };
 
     if (acao === "listar") {
-      const { data: papeis, error } = await servico.from("lm_papeis").select("user_id, papel, nome, criado_em").order("criado_em");
+      const { data: papeis, error } = await servico.from("lm_papeis").select("user_id, papel, nome, login, email_contato, criado_em").order("criado_em");
       if (error) throw error;
       const emails = new Map((await todosUsuarios()).map((u) => [u.id, u.email]));
-      return json({ usuarios: (papeis || []).map((p) => ({ ...p, email: emails.get(p.user_id) || "(sem e-mail)", eu: p.user_id === quem.user.id })) });
+      return json({ usuarios: (papeis || []).map((p) => ({ ...p, email: emails.get(p.user_id) || "(sem e-mail)", login: p.login || null, eu: p.user_id === quem.user.id })) });
     }
 
     if (acao === "criar") {
-      const email = String(b.email || "").trim().toLowerCase();
+      const loginTxt = String(b.login || "").trim().toLowerCase();
+      const contato = String(b.email || "").trim().toLowerCase();
       const senha = String(b.senha || "");
       const nome = String(b.nome || "").trim().slice(0, 80) || null;
       const papel = b.papel === "master" ? "master" : "admin";
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return json({ erro: "E-mail inválido" }, 400);
+      if (contato && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contato)) return json({ erro: "E-mail inválido (ou deixe em branco)" }, 400);
+      if (loginTxt && !/^[a-z0-9._-]{3,30}$/.test(loginTxt)) return json({ erro: "Login: 3 a 30 letras minúsculas, números, ponto, hífen ou _" }, 400);
+      if (!loginTxt && !contato) return json({ erro: "Informe o login" }, 400);
+      // quem tem login entra por ele; sem login (usuário antigo) vale o e-mail
+      const emailAuth = loginTxt ? `${loginTxt}@${DOMINIO_LOGIN}` : contato;
 
-      let id = (await todosUsuarios()).find((u) => (u.email || "").toLowerCase() === email)?.id;
+      let id = (await todosUsuarios()).find((u) => (u.email || "").toLowerCase() === emailAuth)?.id;
       let jaExistia = !!id;
       if (!id) {
         if (senha.length < 8) return json({ erro: "A senha precisa ter pelo menos 8 caracteres" }, 400);
-        const { data, error } = await servico.auth.admin.createUser({ email, password: senha, email_confirm: true });
+        const { data, error } = await servico.auth.admin.createUser({ email: emailAuth, password: senha, email_confirm: true });
         if (error) return json({ erro: error.message }, 400);
         id = data.user.id; jaExistia = false;
       }
-      const { error: eP } = await servico.from("lm_papeis").upsert({ user_id: id, papel, nome });
+      const { error: eP } = await servico.from("lm_papeis").upsert({ user_id: id, papel, nome, login: loginTxt || null, email_contato: contato || null });
       if (eP) throw eP;
       return json({ ok: true, jaExistia });
     }

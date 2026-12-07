@@ -2,6 +2,8 @@
 'use strict';
 const CFG = window.LM_CONFIG || {};
 const TZ = 'America/Maceio';
+const VERSAO_APP = '2.1.0';
+const DOMINIO_LOGIN = 'usuario.efcsys.com'; // login sem e-mail vira login@usuario.efcsys.com (nenhum e-mail é enviado)
 const OFFLINE_APOS_S = 120; // servidor sem batimento há mais que isto = offline
 
 /* ---------- utilidades ---------- */
@@ -38,7 +40,7 @@ const linhas = (t) => String(t || '').split('\n').map((x) => x.trim()).filter(Bo
 const guarda = { ler: (k) => { try { return localStorage.getItem(k); } catch { return null; } }, gravar: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
 const traduzErro = (m) => {
   m = String(m || '');
-  if (/invalid login credentials/i.test(m)) return 'E-mail ou senha incorretos.';
+  if (/invalid login credentials/i.test(m)) return 'Login ou senha incorretos.';
   if (/email not confirmed/i.test(m)) return 'E-mail ainda não confirmado.';
   if (/failed to fetch|networkerror|load failed/i.test(m)) return 'Sem conexão com o servidor. Verifique a internet.';
   if (/too many requests|rate limit/i.test(m)) return 'Muitas tentativas. Aguarde um pouco e tente de novo.';
@@ -46,8 +48,14 @@ const traduzErro = (m) => {
 };
 
 /* ---------- estado ---------- */
-const S = { sb: null, user: null, papel: null, tab: 'painel', config: null, status: null, alertas: [], leituras: [], diario: [], maxAlertaId: null, hAlvo: null, users: null, ultimaLeitura: null, canal: null, timer: null, tick: null };
+const S = { verLotes: new Set(), sb: null, user: null, papel: null, tab: 'painel', config: null, status: null, alertas: [], leituras: [], diario: [], maxAlertaId: null, hAlvo: null, users: null, ultimaLeitura: null, canal: null, timer: null, tick: null };
 const root = document.getElementById('app');
+const emailDoLogin = (v) => { v = String(v || '').trim().toLowerCase(); return v.includes('@') ? v : `${v.replace(/[^a-z0-9._-]/g, '')}@${DOMINIO_LOGIN}`; };
+const loginDoEmail = (e) => (String(e || '').endsWith('@' + DOMINIO_LOGIN) ? e.split('@')[0] : e);
+const temaAtual = () => guarda.ler('lm_tema') || (matchMedia('(prefers-color-scheme: light)').matches ? 'claro' : 'escuro');
+const aplicarTema = () => { const t = temaAtual(); document.documentElement.dataset.tema = t; document.querySelector('meta[name=theme-color]')?.setAttribute('content', t === 'claro' ? '#F6F5F2' : '#0E0F11'); };
+aplicarTema();
+const assinatura = () => h('div', { class: 'assin' }, h('a', { href: 'https://www.efcsys.com', target: '_blank', rel: 'noopener', style: 'color:inherit;font-weight:600', text: 'by: efcsys' }), h('small', { class: 'versao', text: 'v' + VERSAO_APP }));
 
 /* ---------- alarme sonoro (só toca com o app aberto) ---------- */
 const Alarme = {
@@ -163,28 +171,28 @@ function telaConfigFaltando() {
     h('p', { class: 'hint', text: 'Abra o arquivo config.js do app e preencha SUPABASE_URL e SUPABASE_ANON_KEY com os dados do seu projeto Supabase (Project Settings > API).' }))));
 }
 function telaLogin(msg) {
-  const email = h('input', { type: 'email', autocomplete: 'username', inputmode: 'email', required: true, placeholder: 'voce@exemplo.com' });
+  const email = h('input', { type: 'text', autocomplete: 'username', autocapitalize: 'none', spellcheck: 'false', required: true, placeholder: 'Seu login' });
   const senha = h('input', { type: 'password', autocomplete: 'current-password', required: true });
   const erro = h('div', { class: 'err', style: 'display:none' });
   const btn = h('button', { class: 'b pri', type: 'submit', text: 'Entrar' });
   const form = h('form', { onsubmit: async (ev) => {
     ev.preventDefault(); erro.style.display = 'none'; btn.disabled = true; btn.textContent = 'Entrando…';
-    const { error } = await S.sb.auth.signInWithPassword({ email: email.value.trim(), password: senha.value });
+    const { error } = await S.sb.auth.signInWithPassword({ email: emailDoLogin(email.value), password: senha.value });
     btn.disabled = false; btn.textContent = 'Entrar';
     if (error) { erro.textContent = traduzErro(error.message); erro.style.display = 'block'; return; }
     await depoisDoLogin();
-  } }, h('label', { text: 'E-mail' }), email, h('label', { text: 'Senha' }), senha, erro, h('div', { class: 'actions' }, btn));
+  } }, h('label', { text: 'Login' }), email, h('label', { text: 'Senha' }), senha, erro, h('div', { class: 'actions' }, btn));
   trocar(root, h('div', { class: 'login' }, h('div', { class: 'card' },
     h('img', { class: 'logo', src: 'icon.svg', alt: '' }),
-    h('h1', { text: 'Monitor de Lotes' }), h('div', { class: 'sub', text: 'Point do Ingresso' }),
+    h('h1', { text: 'Monitoramento' }), h('div', { class: 'sub', text: 'Vendas de lotes em tempo real' }),
     msg ? h('div', { class: 'okmsg', text: msg }) : null, form),
-    h('div', { class: 'assin', text: 'by: efcsys' })));
+    assinatura()));
   email.focus();
 }
 function telaSemAcesso() {
   trocar(root, h('div', { class: 'login' }, h('div', { class: 'card' },
     h('h1', { text: 'Sem acesso' }),
-    h('p', { class: 'hint', text: `Você entrou como ${S.user?.email || ''}, mas esse usuário ainda não tem permissão para este app. Peça ao Master para liberar o seu acesso.` }),
+    h('p', { class: 'hint', text: `Você entrou como ${loginDoEmail(S.user?.email) || ''}, mas esse usuário ainda não tem permissão para este app. Peça ao Master para liberar o seu acesso.` }),
     h('div', { class: 'actions' }, h('button', { class: 'b', onclick: sair, text: 'Sair' })))));
 }
 
@@ -199,14 +207,41 @@ const ICONES = {
 const icone = (nome) => { const s = svgEl('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }); s.innerHTML = ICONES[nome]; return s; };
 const ABAS = () => [['painel', 'Painel'], ['historico', 'Histórico'], ['config', 'Config'], ...(S.papel === 'master' ? [['usuarios', 'Usuários']] : []), ['conta', 'Conta']];
 
+const SVG = {
+  sol: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+  lua: '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>',
+  sino: '<path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0"/>',
+  baixar: '<path d="M12 3v12M7 10l5 5 5-5M5 21h14"/>',
+};
+const svgBtn = (d) => { const s2 = svgEl('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }); s2.innerHTML = d; return s2; };
+function botoesTopo() {
+  const claro = temaAtual() === 'claro';
+  const tema = h('button', { class: 'ibtn', 'aria-label': 'Alternar tema claro e escuro', onclick: () => { guarda.gravar('lm_tema', claro ? 'escuro' : 'claro'); aplicarTema(); montarTopo(); } }, svgBtn(claro ? SVG.lua : SVG.sol));
+  const somOn = Alarme.somAtivo();
+  const som = h('button', { class: 'ibtn' + (somOn ? ' on' : ''), 'aria-pressed': String(somOn), 'aria-label': somOn ? 'Desligar alarme sonoro' : 'Ligar alarme sonoro', onclick: () => { guarda.gravar('lm_som', somOn ? '0' : '1'); if (!somOn) { Alarme.liberar(); Alarme.tocar(1); } montarTopo(); if (S.tab === 'painel') pintarPainel(); } }, svgBtn(SVG.sino));
+  return [tema, som];
+}
+function montarTopo() {
+  const d = document.getElementById('hdr'); if (!d) return;
+  trocar(d, h('div', { class: 'hd' }, h('img', { src: 'icon.svg', alt: '' }), h('h1', {}, 'Monitoramento', h('small', { text: 'monitoramento.efcsys.com' }))),
+    h('div', { class: 'hdr-r' }, h('span', { class: 'pill', id: 'pill' }, h('span', { class: 'dot' }), h('span', { id: 'pilltxt', text: '…' })), ...botoesTopo()));
+  pintarCabecalho();
+}
 function montarApp() {
-  const nav = h('nav', { class: 'nav', id: 'nav' }, ABAS().map(([id, nome]) => h('button', { dataset: undefined, 'data-tab': id, onclick: () => ir(id) }, icone(id), h('span', { text: nome }))));
+  const nav = h('nav', { class: 'nav', id: 'nav', 'aria-label': 'Seções' }, ABAS().map(([id, nome]) => h('button', { 'data-tab': id, onclick: () => ir(id) }, icone(id), h('span', { text: nome }))));
   trocar(root, 
-    h('div', { class: 'wrap' },
-      h('header', {}, h('h1', {}, 'Monitor de Lotes', h('small', { text: 'Point do Ingresso' })), h('span', { class: 'pill', id: 'pill' }, h('span', { class: 'dot' }), h('span', { id: 'pilltxt', text: '…' }))),
-      nav, h('main', { id: 'view' }), h('div', { class: 'assin', text: 'by: efcsys' })),
-    h('div', { class: 'alarme', id: 'alarme' }));
+    h('div', { class: 'wrap' }, h('header', { id: 'hdr' }), nav, h('main', { id: 'view' }), assinatura()),
+    h('div', { class: 'alarme', id: 'alarme' }), telaAtualizacao());
+  montarTopo();
   ir(S.tab);
+}
+function telaAtualizacao() {
+  const ic = h('div', { class: 'ic' }, svgBtn(SVG.baixar));
+  const b = h('button', { class: 'b pri', id: 'updbtn', text: 'Atualizar agora', onclick: () => { b.disabled = true; b.textContent = 'Atualizando…'; aplicarAtualizacao(); } });
+  return h('div', { class: 'upd', id: 'upd', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'updt' }, h('div', { class: 'caixa' }, ic,
+    h('h1', { id: 'updt', text: 'Nova versão disponível' }),
+    h('p', { text: 'Atualize para ver as melhorias do monitoramento. Leva poucos segundos e suas configurações ficam salvas.' }),
+    b, h('button', { class: 'b', text: 'Agora não', onclick: () => document.getElementById('upd').classList.remove('on') })));
 }
 function ir(tab) {
   S.tab = tab;
@@ -231,10 +266,14 @@ function cartao(a, r) {
   const atingiu = total != null && meta > 0 && total >= meta;
   const pct = total != null && meta > 0 ? Math.min(100, Math.round((total / meta) * 100)) : 0;
   const c = h('section', { class: 'card' }, h('div', { class: 'nome', text: a.nome }), h('div', { class: 'ev', text: a.evento }));
+  const ajustar = async (novo) => { try { const alvos = (S.config.alvos || []).map((x) => (x.id === a.id ? { ...x, meta: Math.max(0, novo) } : x)); await comando({ alvos }); await carregarConfig(); pintarPainel(); } catch (x) { alert(x.message); } };
+  const adj = h('div', { class: 'metaadj', role: 'group', 'aria-label': 'Meta do alarme' },
+    h('button', { type: 'button', 'aria-label': 'Diminuir meta em 50', text: '−', onclick: () => ajustar(meta - 50) }), h('span', { text: fmtN(meta) }),
+    h('button', { type: 'button', 'aria-label': 'Aumentar meta em 50', text: '+', onclick: () => ajustar(meta + 50) }));
   const big = h('div', {}, h('span', { class: 'big', text: total != null ? fmtN(total) : '–' }));
   if (meta > 0) big.append(h('span', { class: 'of', text: '/ ' + fmtN(meta) }));
   if (r?.variacao) big.append(h('span', { class: 'delta' + (r.variacao > 0 ? ' up' : ''), text: (r.variacao > 0 ? '+' : '') + r.variacao }));
-  c.append(big);
+  c.append(h('div', { class: 'linha' }, big, adj));
   if (meta > 0) { const bar = h('div', { class: 'bar' + (atingiu ? ' done' : '') }, h('i')); bar.firstChild.style.width = pct + '%'; c.append(bar, h('div', { class: 'hint', text: pct + '% da meta' })); }
   if (atingiu) c.append(h('div', { class: 'badge', text: 'META ATINGIDA' }));
   if (r?.totalGeral != null) {
@@ -244,9 +283,13 @@ function cartao(a, r) {
     c.append(tg);
   }
   if ((r?.detalhe || []).length > 1) {
-    const d = h('div', { class: 'det' });
-    r.detalhe.forEach((x) => d.append(h('div', {}, x.lote.replace(/^LOTE EXTRA\s*/i, '') + ': ', h('b', { text: String(x.qtd) }))));
-    c.append(d);
+    const aberto = S.verLotes.has(a.id);
+    c.append(h('button', { class: 'b sm', type: 'button', 'aria-expanded': String(aberto), style: 'margin-top:12px', text: aberto ? 'Ocultar lotes' : 'Ver lotes', onclick: () => { aberto ? S.verLotes.delete(a.id) : S.verLotes.add(a.id); pintarPainel(); } }));
+    if (aberto) {
+      const d = h('div', { class: 'det' });
+      r.detalhe.forEach((x) => d.append(h('div', {}, x.lote.replace(/^LOTE EXTRA\s*/i, '') + ': ', h('b', { text: String(x.qtd) }))));
+      c.append(d);
+    }
   }
   if (r?.erro) c.append(h('div', { class: 'err', text: r.erro }));
   if (!r) c.append(h('div', { class: 'hint', text: 'Aguardando a primeira leitura deste evento…' }));
@@ -259,6 +302,8 @@ function pintarMeta() {
   linhas1.push(!S.config.ativo ? 'Monitoramento pausado' : st.rodando ? 'Lendo agora…' : st.proxima_em ? `Próxima leitura: ${fmtHora(st.proxima_em)}` : 'Aguardando o servidor');
   if (st.periodo) linhas1.push(`Período do relatório: ${st.periodo}`);
   trocar(m, ...linhas1.map((t) => h('div', { text: t })));
+  const bar = document.getElementById('proxbar');
+  if (bar) { const itv = (Number(S.config.intervalo_seg) || 30) * 1000; const falta = st.proxima_em && S.config.ativo ? Math.max(0, Date.parse(st.proxima_em) - Date.now()) : 0; bar.style.transform = `scaleX(${Math.min(1, falta / itv)})`; }
 }
 function pintarPainel() {
   const v = document.getElementById('view'); if (!v || !S.config) return;
@@ -274,10 +319,10 @@ function pintarPainel() {
   const ctrl = h('section', { class: 'card' }, h('div', { class: 'meta', id: 'meta' }));
   const bLer = h('button', { class: 'b pri', text: 'Ler agora', disabled: st.rodando || !servidorOnline(), onclick: async (e) => { e.target.disabled = true; try { await comando({ pedir_leitura_em: new Date().toISOString() }); } catch (x) { alert(x.message); } setTimeout(atualizar, 1500); } });
   const bAtivo = h('button', { class: 'b ' + (S.config.ativo ? 'stop' : ''), text: S.config.ativo ? 'Pausar' : 'Retomar', onclick: async () => { try { await comando({ ativo: !S.config.ativo }); } catch (x) { alert(x.message); } atualizar(); } });
-  const somOn = Alarme.somAtivo();
-  const bSom = h('button', { class: 'b', text: somOn ? 'Som: ligado' : 'Som: desligado', onclick: () => { guarda.gravar('lm_som', somOn ? '0' : '1'); if (!somOn) { Alarme.liberar(); Alarme.tocar(1); } pintarPainel(); } });
-  ctrl.append(h('div', { class: 'actions' }, bLer, bAtivo), h('div', { class: 'actions' }, bSom, h('button', { class: 'b', text: 'Testar alarme', onclick: () => mostrarAlarme({ id: 'teste', alvo_nome: 'Teste do alarme', total: 200, meta: 200 }) })));
-  ctrl.append(h('div', { class: 'hint', text: 'O alarme sonoro toca neste aparelho enquanto o app estiver aberto. Com o app fechado, o aviso chega pelo Telegram.' }));
+  const itvAtual = Number(S.config.intervalo_seg) || (Number(S.config.intervalo_min) || 5) * 60;
+  const chips = h('div', { class: 'chips', role: 'group', 'aria-label': 'Atualizar a cada' }, [[15, '15 s'], [30, '30 s'], [60, '1 min']].map(([sec, nome]) => h('button', { class: 'b' + (itvAtual === sec ? ' on' : ''), type: 'button', 'aria-pressed': String(itvAtual === sec), text: nome, onclick: async () => { try { await comando({ intervalo_seg: sec }); await carregarConfig(); } catch (x) { alert(x.message); } pintarPainel(); } })));
+  ctrl.append(h('label', { text: 'Atualizar a cada' }), chips, h('div', { class: 'prox', 'aria-hidden': 'true' }, h('i', { id: 'proxbar' })), h('div', { class: 'actions' }, bLer, bAtivo), h('div', { class: 'actions' }, h('button', { class: 'b', text: 'Testar alarme', onclick: () => mostrarAlarme({ id: 'teste', alvo_nome: 'Teste do alarme', total: 200, meta: 200 }) })));
+  ctrl.append(h('div', { class: 'hint', text: 'O alarme sonoro (botão do sino, no topo) toca neste aparelho enquanto o app estiver aberto. Com o app fechado, o aviso chega pelo Telegram.' }));
   if ('Notification' in window && Notification.permission === 'default') ctrl.append(h('div', { class: 'actions' }, h('button', { class: 'b', text: 'Ativar notificações do aparelho', onclick: async () => { await Notification.requestPermission(); pintarPainel(); } })));
   nodes.push(ctrl);
   const cols = h('div', { class: 'cols' }, alvos.map((a) => cartao(a, res.get(a.id))));
@@ -424,24 +469,25 @@ async function abrirUsuarios() {
   try { S.users = (await fnUsuarios({ acao: 'listar' })).usuarios; } catch (e) { trocar(v, h('div', { class: 'err', text: traduzErro(e.message) })); return; }
   const msg = h('div', { style: 'display:none' });
   const mostra = (t, ok) => { msg.className = ok ? 'okmsg' : 'err'; msg.textContent = t; msg.style.display = 'block'; };
-  const email = h('input', { type: 'email', autocomplete: 'off', placeholder: 'novo@exemplo.com' });
+  const login = h('input', { autocomplete: 'off', autocapitalize: 'none', placeholder: 'Ex.: maria' });
+  const email = h('input', { type: 'email', autocomplete: 'off', placeholder: 'novo@exemplo.com (opcional)' });
   const nome = h('input', { autocomplete: 'off', placeholder: 'Nome (opcional)' });
   const senha = h('input', { type: 'password', autocomplete: 'new-password', placeholder: 'Mínimo 8 caracteres (só para usuário novo)' });
   const papel = h('select', {}, h('option', { value: 'admin', text: 'Administrador (vê e configura)' }), h('option', { value: 'master', text: 'Master (também gerencia usuários)' }));
   const tabela = h('table', {}, h('thead', {}, h('tr', {}, h('th', { text: 'Usuário' }), h('th', { text: 'Papel' }), h('th', {}))),
-    h('tbody', {}, S.users.map((u) => h('tr', {}, h('td', { text: (u.nome ? u.nome + ' · ' : '') + u.email }), h('td', { text: u.papel }),
+    h('tbody', {}, S.users.map((u) => h('tr', {}, h('td', { text: (u.nome ? u.nome + ' · ' : '') + (u.login || loginDoEmail(u.email)) }), h('td', { text: u.papel }),
       h('td', { class: 'n' }, u.eu ? h('span', { class: 'hint', text: 'você' }) : h('button', { class: 'b sm stop', text: 'Remover', onclick: async () => {
-        if (!confirm(`Remover o acesso de ${u.email} a este app?`)) return;
+        if (!confirm(`Remover o acesso de ${u.login || loginDoEmail(u.email)} a este app?`)) return;
         try { await fnUsuarios({ acao: 'remover', user_id: u.user_id }); abrirUsuarios(); } catch (e) { mostra(traduzErro(e.message), false); }
       } }))))));
   trocar(v, 
     h('section', { class: 'card' }, h('h2', { text: 'Quem tem acesso' }), h('div', { class: 'tw' }, tabela), h('div', { class: 'hint', text: 'Remover tira só o acesso a este app; o usuário continua existindo no Supabase (o PointBot usa o mesmo projeto).' })),
     h('section', { class: 'card' }, h('h2', { text: 'Liberar acesso' }),
-      h('label', { text: 'E-mail' }), email, h('label', { text: 'Nome' }), nome, h('label', { text: 'Senha inicial' }), senha, h('label', { text: 'Papel' }), papel,
-      h('div', { class: 'hint', text: 'Se o e-mail já existir no Supabase, só o acesso é liberado e a senha atual é mantida.' }),
+      h('label', { text: 'Login (sem espaços)' }), login, h('label', { text: 'E-mail (opcional)' }), email, h('label', { text: 'Nome' }), nome, h('label', { text: 'Senha inicial' }), senha, h('label', { text: 'Papel' }), papel,
+      h('div', { class: 'hint', text: 'Se o login já existir no Supabase, só o acesso é liberado e a senha atual é mantida. O e-mail é só um contato opcional, não é usado para entrar.' }),
       h('div', { class: 'actions' }, h('button', { class: 'b pri', text: 'Liberar acesso', onclick: async (e) => {
         e.target.disabled = true;
-        try { const r = await fnUsuarios({ acao: 'criar', email: email.value, senha: senha.value, nome: nome.value, papel: papel.value }); await abrirUsuarios(); const m2 = document.getElementById('view'); m2.prepend(h('div', { class: 'okmsg', text: r.jaExistia ? 'Acesso liberado (usuário já existia).' : 'Usuário criado e liberado.' })); }
+        try { const r = await fnUsuarios({ acao: 'criar', login: login.value, email: email.value, senha: senha.value, nome: nome.value, papel: papel.value }); await abrirUsuarios(); const m2 = document.getElementById('view'); m2.prepend(h('div', { class: 'okmsg', text: r.jaExistia ? 'Acesso liberado (usuário já existia).' : 'Usuário criado e liberado.' })); }
         catch (x) { mostra(traduzErro(x.message), false); e.target.disabled = false; }
       } })), msg));
 }
@@ -453,7 +499,7 @@ function abrirConta() {
   const msg = h('div', { style: 'display:none' });
   const mostra = (t, ok) => { msg.className = ok ? 'okmsg' : 'err'; msg.textContent = t; msg.style.display = 'block'; };
   trocar(v, 
-    h('section', { class: 'card' }, h('h2', { text: 'Minha conta' }), h('div', { class: 'meta', text: S.user?.email || '' }), h('div', { class: 'meta', text: 'Papel: ' + (S.papel === 'master' ? 'Master' : 'Administrador') }),
+    h('section', { class: 'card' }, h('h2', { text: 'Minha conta' }), h('div', { class: 'meta', text: loginDoEmail(S.user?.email) || '' }), h('div', { class: 'meta', text: 'Papel: ' + (S.papel === 'master' ? 'Master' : 'Administrador') }),
       h('label', { text: 'Nova senha' }), nova,
       h('div', { class: 'actions' }, h('button', { class: 'b', text: 'Trocar senha', onclick: async () => {
         if (nova.value.length < 8) return mostra('A senha precisa ter pelo menos 8 caracteres.', false);
@@ -486,6 +532,18 @@ async function iniciar() {
   S.sb.auth.onAuthStateChange((evento) => { if (evento === 'SIGNED_OUT' && S.user) { S.user = null; telaLogin('Sessão encerrada. Entre novamente.'); } });
   await depoisDoLogin();
 }
-if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
+let swEspera = null;
+function avisarAtualizacao(reg) { swEspera = reg.waiting; document.getElementById('upd')?.classList.add('on'); S.updPendente = true; }
+function aplicarAtualizacao() { if (swEspera) swEspera.postMessage('SKIP_WAITING'); else location.reload(); }
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  navigator.serviceWorker.register('sw.js').then((reg) => {
+    const olha = (w) => w.addEventListener('statechange', () => { if (w.state === 'installed' && navigator.serviceWorker.controller) avisarAtualizacao(reg); });
+    if (reg.waiting && navigator.serviceWorker.controller) avisarAtualizacao(reg);
+    reg.addEventListener('updatefound', () => reg.installing && olha(reg.installing));
+    setInterval(() => reg.update().catch(() => {}), 30 * 60000);
+  }).catch(() => {});
+  let recarregou = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (recarregou) return; recarregou = true; location.reload(); });
+}
 iniciar();
 })();
