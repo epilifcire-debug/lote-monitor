@@ -26,14 +26,16 @@ function criarFechamento(dir) {
       const hoje = d[dia]; if (!hoje) return null;
       const antes = Object.keys(d).filter((k) => k < dia).sort().pop();
       const base = antes ? d[antes].fim : hoje.inicio;
+      // um evento pode estar em mais de um alvo (ex.: cadastrado sozinho e também somado em outro): cada lote conta uma vez só
       const porEvento = new Map();
       for (const id of Object.keys(hoje.fim)) for (const [chave, qtd] of Object.entries(hoje.fim[id])) {
         const [evento, lote] = chave.split('\u0001');
         const dif = qtd - ((base[id] || {})[chave] || 0);
-        if (!porEvento.has(evento)) porEvento.set(evento, []);
-        if (dif !== 0) porEvento.get(evento).push({ lote, qtd: dif });
+        if (!porEvento.has(evento)) porEvento.set(evento, new Map());
+        const lotes = porEvento.get(evento);
+        if (!lotes.has(lote) || Math.abs(dif) > Math.abs(lotes.get(lote))) lotes.set(lote, dif);
       }
-      return { eventos: [...porEvento].map(([evento, lotes]) => ({ evento, lotes })), baseDia: antes || null };
+      return { eventos: [...porEvento].map(([evento, lotes]) => ({ evento, lotes: [...lotes].filter(([, qtd]) => qtd !== 0).map(([lote, qtd]) => ({ lote, qtd })) })), baseDia: antes || null };
     },
   };
 }

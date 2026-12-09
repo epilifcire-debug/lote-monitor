@@ -119,6 +119,10 @@ const res = (total, tg = 5000) => ({ alvo: ALVO, total, totalGeral: tg, detalhe:
     assert.strictEqual(txt.length, 2, 'uma mensagem por evento');
     assert.ok(/PAGGODIN/.test(txt[0]) && /ARENA MEIA: \+10/.test(txt[0]) && /ARENA SOLIDARIA: \+5/.test(txt[0]) && /Total do dia: \+15/.test(txt[0]), txt[0]);
     assert.ok(/Sem vendas/.test(txt[1]));
+    // o mesmo evento em dois alvos não duplica as linhas nem o total
+    fech.registrar('2026-12-06', [{ alvo: { id: 'outro' }, areas: R(100, 50)[0].areas }]); fech.registrar('2026-12-07', [{ alvo: { id: 'outro' }, areas: R(110, 55)[0].areas }]);
+    const t2 = textosRelatorio(fech.vendasDoDia('2026-12-07'), '2026-12-07').find((x) => /PAGGODIN/.test(x));
+    assert.strictEqual((t2.match(/ARENA MEIA/g) || []).length, 1, t2); assert.ok(/Total do dia: \+15/.test(t2), t2);
 
     // o serviço manda no horário, uma vez por dia, e também quando existe data/enviar-relatorio
     process.env.RELATORIO_HORA = '23:55'; process.env.TZ_TESTE = '';
